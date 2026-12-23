@@ -17,7 +17,7 @@
 python3 src/reduct.py lint
 ```
 
-まだ採用も更新もされていない推測を一覧にする（Reflectingを始めるとき）：
+まだ人間が見ていない推測を一覧にする（Reflectingを始めるとき）：
 
 ```bash
 python3 src/reduct.py guesses

@@ -93,7 +93,10 @@ def guessed_text(body):
 
 
 def open_guesses(revs):
-    """そのあとのコミットで採用も更新もされていない推測を {箇所: [コミット]} で返す。
+    """まだ人間が見ていない推測を {箇所: [コミット]} で返す。
+
+    人間が見た記録は採用だけ。更新は、別の理由で箇所を書き換えただけかもしれないので、
+    消さずに、更新したコミットを updated に添える。
 
     「あと」は日付や表示順ではなく、推測したコミットを祖先に持つこと。
     並行するブランチの採用は、その推測を見て採ったものではない。
@@ -103,20 +106,24 @@ def open_guesses(revs):
         "--format=%H%x01%P%x01%as%x01%s"
         "%x01%(trailers:key=Reduct-Guessed,valueonly)"
         "%x01%(trailers:key=Reduct-Adopted,valueonly)"
-        "%(trailers:key=Reduct-Updated,valueonly)%x01%B",
+        "%x01%(trailers:key=Reduct-Updated,valueonly)%x01%B",
         revs, "--",
     )
     before = {}  # コミット -> そのコミットまでに出た推測
     places = {}
     for record in filter(None, log.split("\0")):
-        commit, parents, date, subject, guessed, seen, body = record.split("\x01", 6)
+        commit, parents, date, subject, guessed, adopted, updated, body = record.split("\x01", 7)
         known = set().union(*(before.get(p, ()) for p in parents.split()))
-        for place in filter(None, map(str.strip, seen.splitlines())):
+        for place in filter(None, map(str.strip, adopted.splitlines())):
             places[place] = [c for c in places.get(place, []) if c["commit"] not in known]
+        for place in filter(None, map(str.strip, updated.splitlines())):
+            for c in places.get(place, []):
+                if c["commit"] in known:
+                    c["updated"].append(commit)
         for place in dict.fromkeys(filter(None, map(str.strip, guessed.splitlines()))):
             places.setdefault(place, []).append({
                 "commit": commit, "date": date, "subject": subject,
-                "text": guessed_text(body),
+                "text": guessed_text(body), "updated": [],
             })
             known.add(commit)
         before[commit] = known
@@ -139,6 +146,8 @@ def guesses(revs):
         print(place)
         for c in places[place]:
             print(f"  {c['commit'][:7]} {c['date']} {c['subject']}")
+            if c["updated"]:
+                print(f"          このあと箇所を更新: {' '.join(u[:7] for u in c['updated'])}")
             commits[c["commit"]] = c
         print()
     if commits:
@@ -146,7 +155,7 @@ def guesses(revs):
         for c in commits.values():
             print(f"  {c['commit'][:7]} {c['text'] or '（本文に Guessed がない）'}")
         print()
-    print(f"まだ採用も更新もされていない推測 {len(places)}か所、{len(commits)}コミット")
+    print(f"まだ人間が見ていない推測 {len(places)}か所、{len(commits)}コミット")
     return 0
 
 
@@ -160,7 +169,7 @@ def main(argv=None):
                    help="MEDのファイル。リポジトリのルートから書く（既定: %(default)s）")
     p.add_argument("--error", action="append", default=[], choices=RULES,
                    help="指摘があれば失敗させるルール。既定では知らせるだけ")
-    p = commands.add_parser("guesses", help="まだ採用も更新もされていない推測を、箇所ごとに出す")
+    p = commands.add_parser("guesses", help="まだ人間が見ていない（採用の記録がない）推測を、箇所ごとに出す")
     p.add_argument("revs", nargs="?", default="HEAD",
                    help="調べる履歴（既定: %(default)s）。範囲で書くと、その中のコミットだけを見る")
     args = parser.parse_args(argv)

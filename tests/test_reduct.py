@@ -92,12 +92,18 @@ class GuessesTest(RepoTest):
         for expected in ("Deciding/戦術", "作る", "色は青", "1か所、1コミット"):
             self.assertIn(expected, out)
 
-    def test_あとのコミットで採用か更新されたら出さない(self):
-        for trailer in ("Reduct-Adopted", "Reduct-Updated"):
-            with self.subTest(trailer):
-                self.guess()
-                self.see(trailer)
-                self.assertIn("0か所", self.guesses())
+    def test_あとのコミットで採用されたら出さない(self):
+        self.guess()
+        self.see("Reduct-Adopted")
+        self.assertIn("0か所", self.guesses())
+
+    def test_更新されただけの推測は_更新があったと添えて残す(self):
+        self.guess()
+        self.assertNotIn("このあと箇所を更新", self.guesses())
+        self.see("Reduct-Updated")
+        out = self.guesses()
+        self.assertIn("1か所", out)
+        self.assertIn("このあと箇所を更新", out)
 
     def test_ほかの箇所の採用では消えない(self):
         self.guess()
