@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reduct: Reductingの経緯がコミットメッセージに残っているかを確かめる。"""
+"""reduct: コミットメッセージに残したReductingの経緯を読む。"""
 
 import argparse
 import re
@@ -86,6 +86,70 @@ def lint(revs, med, errors):
     return 1 if failed else 0
 
 
+def guessed_text(body):
+    """本文の Guessed: を取り出す。次の項目か空行まで続くものとして読む。"""
+    m = re.search(r"^Guessed:[ \t]*(.*(?:\n(?![A-Z][\w-]*:).+)*)", body, re.M)
+    return re.sub(r"\s*\n\s*", " ", m.group(1)).strip() if m else ""
+
+
+def open_guesses(revs):
+    """そのあとのコミットで採用も更新もされていない推測を {箇所: [コミット]} で返す。
+
+    「あと」は日付や表示順ではなく、推測したコミットを祖先に持つこと。
+    並行するブランチの採用は、その推測を見て採ったものではない。
+    """
+    log = git(
+        "log", "--reverse", "--topo-order", "-z",
+        "--format=%H%x01%P%x01%as%x01%s"
+        "%x01%(trailers:key=Reduct-Guessed,valueonly)"
+        "%x01%(trailers:key=Reduct-Adopted,valueonly)"
+        "%(trailers:key=Reduct-Updated,valueonly)%x01%B",
+        revs, "--",
+    )
+    before = {}  # コミット -> そのコミットまでに出た推測
+    places = {}
+    for record in filter(None, log.split("\0")):
+        commit, parents, date, subject, guessed, seen, body = record.split("\x01", 6)
+        known = set().union(*(before.get(p, ()) for p in parents.split()))
+        for place in filter(None, map(str.strip, seen.splitlines())):
+            places[place] = [c for c in places.get(place, []) if c["commit"] not in known]
+        for place in dict.fromkeys(filter(None, map(str.strip, guessed.splitlines()))):
+            places.setdefault(place, []).append({
+                "commit": commit, "date": date, "subject": subject,
+                "text": guessed_text(body),
+            })
+            known.add(commit)
+        before[commit] = known
+    return {place: found for place, found in places.items() if found}
+
+
+def layer_order(place):
+    layer = place.split("/", 1)[0]
+    return LAYERS.index(layer) if layer in LAYERS else len(LAYERS)
+
+
+def guesses(revs):
+    if git("rev-parse", "--is-shallow-repository").strip() == "true":
+        print("reduct: 履歴が途中までしかない（shallow clone）。古い推測が抜けることがある",
+              file=sys.stderr)
+    places = open_guesses(revs)
+    commits = {}
+    # 上の層ほど、外れていたときに響く範囲が広いので先に出す
+    for place in sorted(places, key=layer_order):
+        print(place)
+        for c in places[place]:
+            print(f"  {c['commit'][:7]} {c['date']} {c['subject']}")
+            commits[c["commit"]] = c
+        print()
+    if commits:
+        print("推測の中身")
+        for c in commits.values():
+            print(f"  {c['commit'][:7]} {c['text'] or '（本文に Guessed がない）'}")
+        print()
+    print(f"まだ採用も更新もされていない推測 {len(places)}か所、{len(commits)}コミット")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="reduct", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -96,8 +160,13 @@ def main(argv=None):
                    help="MEDのファイル。リポジトリのルートから書く（既定: %(default)s）")
     p.add_argument("--error", action="append", default=[], choices=RULES,
                    help="指摘があれば失敗させるルール。既定では知らせるだけ")
+    p = commands.add_parser("guesses", help="まだ採用も更新もされていない推測を、箇所ごとに出す")
+    p.add_argument("revs", nargs="?", default="HEAD",
+                   help="調べる履歴（既定: %(default)s）。範囲で書くと、その中のコミットだけを見る")
     args = parser.parse_args(argv)
     try:
+        if args.command == "guesses":
+            return guesses(args.revs)
         return lint(args.revs, args.med, args.error)
     except GitError as e:
         print(f"reduct: {e}", file=sys.stderr)

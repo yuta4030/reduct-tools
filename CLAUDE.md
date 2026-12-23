@@ -8,3 +8,25 @@
 2. エージェント向けガイド：reductの `docs/method/agent-guide.md`。reductが隣にcloneされていれば `../reduct/docs/method/agent-guide.md`、なければ https://github.com/yuta4030/reduct/blob/main/docs/method/agent-guide.md 。コミットメッセージの型も同じ場所の `templates/commit-message.md` にある。
 
 ガイドの `<MEDのファイル>` は、このリポジトリでは `docs/med.md`。
+
+## コマンド
+
+ブランチのコミットを確かめる（コミットしたら実行する）：
+
+```bash
+python3 src/reduct.py lint
+```
+
+まだ採用も更新もされていない推測を一覧にする（Reflectingを始めるとき）：
+
+```bash
+python3 src/reduct.py guesses
+```
+
+reductで使うときは、`lint` に `--med docs/proposal.md` を付ける。
+
+テスト：
+
+```bash
+python3 -m unittest discover -s tests
+```
