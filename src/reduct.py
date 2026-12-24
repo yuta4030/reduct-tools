@@ -26,7 +26,10 @@ def git(*args):
 
 
 def med_sections(text):
-    """MEDの3章だけを取り出す。同じファイルのほかの章はMEDとして扱わない。"""
+    """MEDの3章だけを取り出す。同じファイルのほかの章はMEDとして扱わない。
+
+    チェックリストの印は進み具合なので、外した形にそろえる。
+    """
     kept, inside, fenced = [], False, False
     for line in text.splitlines():
         if line.startswith("```"):
@@ -34,6 +37,8 @@ def med_sections(text):
         elif not fenced and re.match(r"##? ", line):
             inside = bool(re.match(r"## (%s)\b" % "|".join(LAYERS), line, re.ASCII))
         if inside:
+            if not fenced:
+                line = re.sub(r"^(\s*[-*+] )\[[xX]\]", r"\1[ ]", line)
             kept.append(line.rstrip())
     return "\n".join(kept).strip()
 

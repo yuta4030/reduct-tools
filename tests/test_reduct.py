@@ -60,6 +60,14 @@ class LintTest(RepoTest):
         self.commit(MED.replace("\nd\n", "\nd2\n"), "change")
         self.assertIn("指摘 0件", self.lint()[1])
 
+    def test_チェックリストの印だけの変更は指摘しない(self):
+        todo = MED.replace("\nc\n", "\n- [ ] c\n")
+        self.commit(todo, "list")
+        self.commit(todo.replace("[ ]", "[x]"), "done")
+        self.assertIn("指摘 0件", self.lint()[1])
+        self.commit(todo.replace("[ ] c", "[x] c2"), "change")
+        self.assertIn("med-without-updated", self.lint()[1])
+
     def test_欠けているReと空のReを挙げる(self):
         body = "Reflecting: x\nRealizing:\n\n"
         self.commit(MED.replace("c", "c2"), "change\n\n" + body + UPDATED)
