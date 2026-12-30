@@ -164,6 +164,108 @@ def guesses(revs):
     return 0
 
 
+def med_places(med):
+    """MEDにある箇所の名前を、上から順に返す。見出しは「：」の前までを名前とする。"""
+    places, layer, fenced = [], "", False
+    for line in med.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and (m := re.match(r"(#{2,6}) +(.+)", line)):
+            name = m[2].split("：", 1)[0].strip()
+            if m[1] == "##":
+                layer = name
+            else:
+                places.append(f"{layer}/{name}")
+    return places
+
+
+def reason_records():
+    """更新か採用の記録があるコミットを、新しい順に返す。"""
+    log = git(
+        "log", "--topo-order", "-z",
+        "--format=%H%x01%P%x01%as%x01%s"
+        "%x01%(trailers:key=Reduct-Updated,valueonly)"
+        "%x01%(trailers:key=Reduct-Adopted,valueonly)%x01%b",
+        "HEAD", "--",
+    )
+    records = []
+    for record in filter(None, log.split("\0")):
+        commit, parents, date, subject, updated, adopted, body = record.split("\x01", 6)
+        kinds = {}
+        for kind, values in (("更新", updated), ("採用", adopted)):
+            for place in filter(None, map(str.strip, values.splitlines())):
+                kinds.setdefault(place, []).append(kind)
+        if kinds:
+            # 最後の段落はトレーラーなので、理由の本文から外す
+            text = re.split(r"\n\s*\n", body.strip())[:-1]
+            records.append({
+                "commit": commit, "parent": parents.split()[0] if parents else "",
+                "date": date, "subject": subject, "kinds": kinds,
+                "text": "\n\n".join(text),
+            })
+    return records
+
+
+def find_place(asked, known):
+    """箇所の名前を決める。見出しだけでも、1つに決まれば受け付ける。"""
+    if asked in known:
+        return asked
+    found = [p for p in known if p.split("/", 1)[-1] == asked]
+    if len(found) == 1:
+        return found[0]
+    near = found or [p for p in known if asked.split("/", 1)[-1] in p] or known
+    reason = "が複数ある" if found else "という箇所は、MEDにも記録にもない"
+    raise GitError(f"{asked} {reason}。候補:\n" + "\n".join(f"  {p}" for p in near))
+
+
+def why(asked, med, show_all):
+    current = med_places(med_at("HEAD", med))
+    if not current:
+        raise GitError(f"{med} にMEDの章（{'・'.join(LAYERS)}）が見つからない")
+    records = reason_records()
+    unseen = open_guesses("HEAD")
+    recorded = [p for r in records for p in r["kinds"]]
+    place = find_place(asked, list(dict.fromkeys([*current, *recorded, *unseen])))
+    found = [r for r in records if place in r["kinds"]]
+    guessed = {c["commit"]: c for c in unseen.get(place, [])}
+
+    print(place)
+    if place not in current:
+        print("今のMEDに、この見出しはない。名前が変わったか、なくなった")
+    print()
+    full = found if show_all else found[:3]
+    for r in full:
+        mark = "（人間が見ていない推測を含む）" if r["commit"] in guessed else ""
+        print(f"{r['commit'][:7]} {r['date']} {'・'.join(r['kinds'][place])} {r['subject']}{mark}")
+        for line in r["text"].splitlines():
+            print(f"  {line}".rstrip())
+        print()
+    if len(found) > len(full):
+        print(f"ほかに{len(found) - len(full)}件（--all で中身も出す）")
+        for r in found[len(full):]:
+            print(f"  {r['commit'][:7]} {r['date']} {'・'.join(r['kinds'][place])} {r['subject']}")
+        print()
+    # 推測の中身は、上で全文を出したコミットの分は繰り返さない
+    rest = [c for c in guessed.values() if c["commit"] not in {r["commit"] for r in full}]
+    if rest:
+        print("まだ人間が見ていない推測")
+        for c in rest:
+            print(f"  {c['commit'][:7]} {c['date']} {c['subject']}")
+            print(f"    {c['text'] or '（本文に Guessed がない）'}")
+        print()
+    if git("rev-parse", "--is-shallow-repository").strip() == "true":
+        print("途切れ: 履歴が途中までしかない（shallow clone）。古い記録が抜けることがある")
+    if not found:
+        print("途切れ: この名前では、更新も採用も記録がない")
+        return 1
+    first = found[-1]
+    if first["parent"] and place in med_places(med_at(first["parent"], med)):
+        print(f"途切れ: この見出しは {first['commit'][:7]} より前からあるが、それより前の理由は記録がない")
+    else:
+        print(f"途切れ: 記録は {first['commit'][:7]} から。その前に別の名前だったときの記録は、ここには出ない")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="reduct", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -177,10 +279,17 @@ def main(argv=None):
     p = commands.add_parser("guesses", help="まだ人間が見ていない（採用の記録がない）推測を、箇所ごとに出す")
     p.add_argument("revs", nargs="?", default="HEAD",
                    help="調べる履歴（既定: %(default)s）。範囲で書くと、その中のコミットだけを見る")
+    p = commands.add_parser("why", help="MEDの箇所が、なぜそうなったかを新しい順に出す")
+    p.add_argument("place", help="MEDの箇所。<層>/<見出し> か、1つに決まるなら見出しだけ")
+    p.add_argument("--med", default="docs/med.md",
+                   help="MEDのファイル。リポジトリのルートから書く（既定: %(default)s）")
+    p.add_argument("--all", action="store_true", help="古い記録の中身もすべて出す")
     args = parser.parse_args(argv)
     try:
         if args.command == "guesses":
             return guesses(args.revs)
+        if args.command == "why":
+            return why(args.place, args.med, args.all)
         return lint(args.revs, args.med, args.error)
     except GitError as e:
         print(f"reduct: {e}", file=sys.stderr)

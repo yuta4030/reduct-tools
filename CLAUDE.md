@@ -23,6 +23,12 @@ python3 src/reduct.py lint
 python3 src/reduct.py guesses
 ```
 
+MEDの箇所が、なぜそうなったかをたどる（「なんでこうなった？」と思ったとき）：
+
+```bash
+python3 src/reduct.py why Deciding/戦略
+```
+
 テスト：
 
 ```bash

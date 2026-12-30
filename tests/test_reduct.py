@@ -160,5 +160,72 @@ class GuessesTest(RepoTest):
         self.assertEqual(self.run_reduct("guesses", "none")[0], 2)
 
 
+class WhyTest(RepoTest):
+    PLACED = MED.replace("\nc\n", "\n### 戦術：今\n\nc\n\n### 戦略：何を\n\ne\n")
+
+    def record(self, med, subject, trailer="Reduct-Updated: Deciding/戦術", reason="色を変えた"):
+        self.commit(med, f"{subject}\n\nReflecting: {reason}\nRealizing: y\nRedirecting: z\n\n{trailer}\n")
+
+    def why(self, *args, code=0):
+        got, out = self.run_reduct("why", *args, "--med", "med.md")
+        self.assertEqual(got, code, out)
+        return out
+
+    def test_更新と採用の理由を新しい順に出す(self):
+        self.record(self.PLACED, "先の更新", reason="理由その一")
+        self.record(self.PLACED, "後の採用", "Reduct-Adopted: Deciding/戦術", reason="理由その二")
+        self.record(self.PLACED, "よその更新", "Reduct-Updated: Deciding/戦略")
+        out = self.why("Deciding/戦術")
+        self.assertLess(out.index("理由その二"), out.index("理由その一"))
+        self.assertIn("採用 後の採用", out)
+        self.assertNotIn("よその更新", out)
+        self.assertNotIn("Reduct-Updated:", out)
+
+    def test_見出しだけでも1つに決まれば受け付ける(self):
+        self.record(self.PLACED, "更新")
+        self.assertIn("Deciding/戦術", self.why("戦術"))
+
+    def test_ない箇所には候補を出して失敗する(self):
+        self.record(self.PLACED, "更新")
+        self.assertIn("Deciding/戦略", self.why("Deciding/戦", code=2))
+
+    def test_記録がなければ_ないと言う(self):
+        self.record(self.PLACED, "更新")
+        self.assertIn("更新も採用も記録がない", self.why("Deciding/戦略", code=1))
+
+    def test_見ていない推測を_見分けられるように出す(self):
+        self.record(self.PLACED, "更新", "Reduct-Updated: Deciding/戦術\nReduct-Guessed: Deciding/戦術")
+        self.commit(self.PLACED, "作る\n\nGuessed: 形は丸\n\nReduct-Guessed: Deciding/戦術\n")
+        out = self.why("戦術")
+        self.assertIn("更新 更新（人間が見ていない推測を含む）", out)
+        self.assertIn("形は丸", out)
+        self.record(self.PLACED, "見た", "Reduct-Adopted: Deciding/戦術")
+        out = self.why("戦術")
+        self.assertNotIn("人間が見ていない", out)
+
+    def test_見出しができたところから記録があれば_前の名前を疑えると知らせる(self):
+        self.record(self.PLACED, "更新")
+        self.assertIn("別の名前だったときの記録は、ここには出ない", self.why("戦術"))
+
+    def test_見出しが先にあって記録がなければ_途切れを知らせる(self):
+        self.commit(self.PLACED, "記録なしで作る")
+        self.record(self.PLACED.replace("\nc\n", "\nc2\n"), "更新")
+        self.assertIn("それより前の理由は記録がない", self.why("戦術"))
+
+    def test_今のMEDにない名前の記録も_そうと断って出す(self):
+        self.record(self.PLACED, "更新")
+        self.record(self.PLACED.replace("戦術", "作戦"), "改名", "Reduct-Updated: Deciding/作戦")
+        out = self.why("Deciding/戦術")
+        self.assertIn("今のMEDに、この見出しはない", out)
+        self.assertIn("更新 更新", out)
+
+    def test_古い記録は見出しだけにし_allで中身も出す(self):
+        for n in range(4):
+            self.record(self.PLACED, f"更新{n}", reason=f"理由{n}")
+        self.assertNotIn("理由0", self.why("戦術"))
+        self.assertIn("更新0", self.why("戦術"))
+        self.assertIn("理由0", self.why("戦術", "--all"))
+
+
 if __name__ == "__main__":
     unittest.main()
