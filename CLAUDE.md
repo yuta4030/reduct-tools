@@ -23,8 +23,6 @@ python3 src/reduct.py lint
 python3 src/reduct.py guesses
 ```
 
-reductで使うときは、`lint` に `--med docs/proposal.md` を付ける。
-
 テスト：
 
 ```bash
