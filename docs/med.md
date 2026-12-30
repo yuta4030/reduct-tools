@@ -2,7 +2,7 @@
 
 2026-12-23 · yuta4030
 
-手法Reductingを支えるツール。手法そのもののMEDは [reduct](https://github.com/yuta4030/reduct/blob/main/docs/proposal.md) にあり、ここでは繰り返さない。食い違ったらreductが正。
+手法Reductingを支えるツール。手法そのもののMEDは [reduct](https://github.com/yuta4030/reduct/blob/main/docs/med.md) にあり、ここでは繰り返さない。食い違ったらreductが正。
 
 ## Motivating：なぜ作るか
 
@@ -35,7 +35,7 @@ AIのProducingから、人間のReductingへ戻る道を支える。人間から
 
 | 姿 | もとになる思い |
 | --- | --- |
-| どれも単独で使え、使うのをやめても何も壊れない | reductの思い「Reductingを始めるか、どこまでやるか、やめるかを、使い手が決められる」 |
+| どれも単独で使え、使うのをやめても何も壊れない | reductの思い「シンプルに保ちたい」 |
 
 ### できること
 
